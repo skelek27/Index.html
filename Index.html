@@ -1,0 +1,281 @@
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.*;
+
+public class BasketBros extends JPanel implements ActionListener, KeyListener {
+    // Window dimensions
+    private static final int WIDTH = 900;
+    private static final int HEIGHT = 500;
+    private static final int GROUND_Y = 430;
+
+    // Physics constants
+    private static final double GRAVITY = 0.6;
+    private static final double JUMP_FORCE = -13.0;
+    private static final double MOVE_SPEED = 5.5;
+
+    // Player 1 (Blue - WASD + Space)
+    private double p1X = 200, p1Y = GROUND_Y - 60, p1Vy = 0;
+    private boolean p1Left, p1Right, p1OnGround = true;
+    private int p1Score = 0;
+
+    // Player 2 (Red - Arrows + Enter)
+    private double p2X = 660, p2Y = GROUND_Y - 60, p2Vy = 0;
+    private boolean p2Left, p2Right, p2OnGround = true;
+    private int p2Score = 0;
+
+    // Basketball state
+    private double ballX = WIDTH / 2.0, ballY = 200, ballVx = 0, ballVy = 0;
+    private int ballHolder = 0; // 0 = loose, 1 = P1, 2 = P2
+    private int pickupCooldown = 0;
+
+    // Hoops (Left hoop is scored on by P2, Right hoop is scored on by P1)
+    private final Rectangle leftRim = new Rectangle(60, 230, 55, 8);
+    private final Rectangle rightRim = new Rectangle(WIDTH - 115, 230, 55, 8);
+
+    public BasketBros() {
+        setPreferredSize(new Dimension(WIDTH, HEIGHT));
+        setBackground(new Color(45, 52, 64));
+        setFocusable(true);
+        addKeyListener(this);
+
+        Timer timer = new Timer(16, this); // ~60 FPS
+        timer.start();
+    }
+
+    @Override
+    public void actionPerformed(ActionEvent e) {
+        updatePlayers();
+        updateBall();
+        repaint();
+    }
+
+    private void updatePlayers() {
+        // Player 1 Movement
+        if (p1Left) p1X -= MOVE_SPEED;
+        if (p1Right) p1X += MOVE_SPEED;
+        p1Vy += GRAVITY;
+        p1Y += p1Vy;
+
+        if (p1Y >= GROUND_Y - 60) {
+            p1Y = GROUND_Y - 60;
+            p1Vy = 0;
+            p1OnGround = true;
+        }
+        p1X = Math.max(20, Math.min(WIDTH - 60, p1X));
+
+        // Player 2 Movement
+        if (p2Left) p2X -= MOVE_SPEED;
+        if (p2Right) p2X += MOVE_SPEED;
+        p2Vy += GRAVITY;
+        p2Y += p2Vy;
+
+        if (p2Y >= GROUND_Y - 60) {
+            p2Y = GROUND_Y - 60;
+            p2Vy = 0;
+            p2OnGround = true;
+        }
+        p2X = Math.max(20, Math.min(WIDTH - 60, p2X));
+    }
+
+    private void updateBall() {
+        if (pickupCooldown > 0) pickupCooldown--;
+
+        if (ballHolder == 1) {
+            ballX = p1X + 25;
+            ballY = p1Y + 15;
+            return;
+        } else if (ballHolder == 2) {
+            ballX = p2X - 5;
+            ballY = p2Y + 15;
+            return;
+        }
+
+        // Ball physics when loose
+        ballVy += GRAVITY * 0.85;
+        ballX += ballVx;
+        ballY += ballVy;
+
+        // Floor bounce
+        if (ballY >= GROUND_Y - 20) {
+            ballY = GROUND_Y - 20;
+            ballVy = -ballVy * 0.72;
+            ballVx *= 0.92;
+        }
+
+        // Wall bounce
+        if (ballX <= 10 || ballX >= WIDTH - 30) {
+            ballVx = -ballVx * 0.8;
+            ballX = Math.max(10, Math.min(WIDTH - 30, ballX));
+        }
+
+        // Backboard collisions
+        if (ballX <= 60 && ballY > 150 && ballY < 250) {
+            ballVx = Math.abs(ballVx) * 0.8;
+        }
+        if (ballX >= WIDTH - 80 && ballY > 150 && ballY < 250) {
+            ballVx = -Math.abs(ballVx) * 0.8;
+        }
+
+        // Check scoring (ball falling downward through rims)
+        Rectangle ballRect = new Rectangle((int) ballX, (int) ballY, 20, 20);
+        if (ballVy > 0) {
+            if (ballRect.intersects(rightRim)) {
+                p1Score += 2;
+                resetPositions(2);
+                return;
+            } else if (ballRect.intersects(leftRim)) {
+                p2Score += 2;
+                resetPositions(1);
+                return;
+            }
+        }
+
+        // Player pickup / steal check
+        if (pickupCooldown == 0) {
+            Rectangle p1Rect = new Rectangle((int) p1X, (int) p1Y, 40, 60);
+            Rectangle p2Rect = new Rectangle((int) p2X, (int) p2Y, 40, 60);
+
+            if (ballRect.intersects(p1Rect)) {
+                ballHolder = 1;
+            } else if (ballRect.intersects(p2Rect)) {
+                ballHolder = 2;
+            }
+        }
+    }
+
+    private void shootBall(int player) {
+        if (ballHolder != player) return;
+        ballHolder = 0;
+        pickupCooldown = 20;
+
+        if (player == 1) {
+            // Aim toward right hoop
+            double dist = (WIDTH - 90) - ballX;
+            ballVx = Math.max(4.5, dist / 42.0);
+            ballVy = -14.5;
+        } else {
+            // Aim toward left hoop
+            double dist = ballX - 90;
+            ballVx = -Math.max(4.5, dist / 42.0);
+            ballVy = -14.5;
+        }
+    }
+
+    private void resetPositions(int nextPossession) {
+        p1X = 220;
+        p1Y = GROUND_Y - 60;
+        p2X = 640;
+        p2Y = GROUND_Y - 60;
+        ballVx = 0;
+        ballVy = 0;
+        ballHolder = nextPossession;
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        Graphics2D g2 = (Graphics2D) g;
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+        // Court floor
+        g2.setColor(new Color(210, 140, 75));
+        g2.fillRect(0, GROUND_Y, WIDTH, HEIGHT - GROUND_Y);
+
+        // Backboards & Poles
+        g2.setColor(Color.LIGHT_GRAY);
+        g2.fillRect(45, 150, 10, GROUND_Y - 150);
+        g2.fillRect(WIDTH - 55, 150, 10, GROUND_Y - 150);
+        g2.setColor(Color.WHITE);
+        g2.fillRect(55, 150, 8, 95);
+        g2.fillRect(WIDTH - 63, 150, 8, 95);
+
+        // Rims
+        g2.setColor(new Color(255, 95, 31));
+        g2.fill(leftRim);
+        g2.fill(rightRim);
+
+        // Player 1 (Blue)
+        g2.setColor(new Color(52, 152, 219));
+        g2.fillRoundRect((int) p1X, (int) p1Y, 40, 60, 12, 12);
+
+        // Player 2 (Red)
+        g2.setColor(new Color(231, 76, 60));
+        g2.fillRoundRect((int) p2X, (int) p2Y, 40, 60, 12, 12);
+
+        // Basketball
+        g2.setColor(new Color(230, 126, 34));
+        g2.fillOval((int) ballX, (int) ballY, 20, 20);
+        g2.setColor(Color.BLACK);
+        g2.drawOval((int) ballX, (int) ballY, 20, 20);
+
+        // Scoreboard & Controls HUD
+        g2.setColor(Color.WHITE);
+        g2.setFont(new Font("SansSerif", Font.BOLD, 28));
+        g2.drawString("P1: " + p1Score + "   -   P2: " + p2Score, WIDTH / 2 - 95, 45);
+
+        g2.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        g2.drawString("P1: W/A/D to Move & Jump | SPACE to Shoot", 20, 25);
+        g2.drawString("P2: Arrows to Move & Jump | ENTER to Shoot", WIDTH - 295, 25);
+    }
+
+    @Override
+    public void keyPressed(KeyEvent e) {
+        int code = e.getKeyCode();
+
+        // Player 1 controls
+        if (code == KeyEvent.VK_A) p1Left = true;
+        if (code == KeyEvent.VK_D) p1Right = true;
+        if (code == KeyEvent.VK_W && p1OnGround) {
+            p1Vy = JUMP_FORCE;
+            p1OnGround = false;
+        }
+        if (code == KeyEvent.VK_SPACE) {
+            if (ballHolder == 1) shootBall(1);
+            else if (ballHolder == 2 && Math.abs(p1X - p2X) < 55) {
+                // Steal mechanic
+                ballHolder = 1;
+                pickupCooldown = 25;
+            }
+        }
+
+        // Player 2 controls
+        if (code == KeyEvent.VK_LEFT) p2Left = true;
+        if (code == KeyEvent.VK_RIGHT) p2Right = true;
+        if (code == KeyEvent.VK_UP && p2OnGround) {
+            p2Vy = JUMP_FORCE;
+            p2OnGround = false;
+        }
+        if (code == KeyEvent.VK_ENTER) {
+            if (ballHolder == 2) shootBall(2);
+            else if (ballHolder == 1 && Math.abs(p1X - p2X) < 55) {
+                // Steal mechanic
+                ballHolder = 2;
+                pickupCooldown = 25;
+            }
+        }
+    }
+
+    @Override
+    public void keyReleased(KeyEvent e) {
+        int code = e.getKeyCode();
+        if (code == KeyEvent.VK_A) p1Left = false;
+        if (code == KeyEvent.VK_D) p1Right = false;
+        if (code == KeyEvent.VK_LEFT) p2Left = false;
+        if (code == KeyEvent.VK_RIGHT) p2Right = false;
+    }
+
+    @Override
+    public void keyTyped(KeyEvent e) {}
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> {
+            JFrame frame = new JFrame("Basket Bros - Java Edition");
+            frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+            frame.setResizable(false);
+            frame.add(new BasketBros());
+            frame.pack();
+            frame.setLocationRelativeTo(null);
+            frame.setVisible(true);
+        });
+    }
+}
